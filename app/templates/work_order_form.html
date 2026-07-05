@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ title }}</h2>
+
+<section class="card">
+  {% include "partials/form_errors.html" %}
+  <form method="post" action="{{ action }}" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div class="form-row">
+      <label for="work_order_number">Work order #</label>
+      <input id="work_order_number" name="work_order_number" value="{{ form.work_order_number or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="customer">Customer</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <select id="customer_id" name="customer_id" style="max-width: 240px;">
+          <option value="">Custom…</option>
+          {% for c in customers or [] %}
+            <option value="{{ c.id }}" {% if form.customer_id and (form.customer_id|int) == c.id %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        <input id="customer" name="customer" value="{{ form.customer or '' }}" required placeholder="Customer name" />
+      </div>
+    </div>
+    <div class="form-row">
+      <label for="product">Product</label>
+      <input id="product" name="product" value="{{ form.product or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="part">Part</label>
+      <input id="part" name="part" value="{{ form.part or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="program">Program</label>
+      <input id="program" name="program" value="{{ form.program or '' }}" />
+    </div>
+    <div class="form-row">
+      <label for="priority">Priority</label>
+      <input id="priority" name="priority" type="number" step="1" min="1" value="{{ form.priority or '' }}" placeholder="e.g. 1" />
+      <div class="muted">Lower number = earlier in the open work queue.</div>
+    </div>
+    <div class="form-row">
+      <label for="material_id">Material</label>
+      <select id="material_id" name="material_id" required>
+        {% for m in materials %}
+          <option value="{{ m.id }}" data-stock-length="{{ m.standard_length_mm }}" {% if form.material_id and (form.material_id|int) == m.id %}selected{% endif %}>
+            {{ m.code }} ({{ m.dimensions }}) — {{ m.standard_length_mm }} mm stock bar, stock {{ '%.2f'|format(m.stock_quantity or 0) }}, reserved {{ '%.2f'|format(m.reserved_quantity or 0) }}, avail {{ '%.2f'|format(m.available_quantity or 0) }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="required_pieces">Pieces needed</label>
+      <input id="required_pieces" name="required_pieces" type="number" step="1" min="1" value="{{ form.required_pieces or 1 }}" required />
+    </div>
+    <div class="form-row">
+      <label for="cut_length_mm">Cut length per piece (mm)</label>
+      <input id="cut_length_mm" name="cut_length_mm" type="number" step="1" min="1" value="{{ form.cut_length_mm or 0 }}" required />
+    </div>
+    <div class="form-row">
+      <label for="required_quantity">Theoretical bars needed</label>
+      <input id="required_quantity" type="number" step="0.0001" value="{{ form.required_quantity or 0 }}" readonly />
+    </div>
+    <div class="form-row">
+      <label for="status">Status</label>
+      <select id="status" name="status" required>
+        {% set current_status = form.status or "pending" %}
+        {% set status_options = ["pending","in_progress"] %}
+        {% if current_status == "completed" %}
+          {% set status_options = status_options + ["completed"] %}
+        {% endif %}
+        {% if current_status == "cancelled" %}
+          {% set status_options = status_options + ["cancelled"] %}
+        {% endif %}
+        {% for s in status_options %}
+          <option value="{{ s }}" {% if (form.status or "pending") == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <button type="submit">{{ submit_label }}</button>
+      <a class="button secondary" href="/">Cancel</a>
+    </div>
+  </form>
+</section>
+<script>
+  (function () {
+    const customerSelect = document.getElementById("customer_id");
+    const customerText = document.getElementById("customer");
+    const material = document.getElementById("material_id");
+    const pieces = document.getElementById("required_pieces");
+    const cutLength = document.getElementById("cut_length_mm");
+    const theoretical = document.getElementById("required_quantity");
+
+    if (customerSelect && customerText) {
+      customerSelect.addEventListener("change", () => {
+        const opt = customerSelect.options[customerSelect.selectedIndex];
+        const name = opt && opt.value ? opt.textContent : "";
+        if (name) customerText.value = name.trim();
+      });
+    }
+
+    function updateTheoreticalBars() {
+      const selected = material.options[material.selectedIndex];
+      const stockLength = Number(selected?.dataset.stockLength || 0);
+      const pieceCount = Number(pieces.value || 0);
+      const pieceLength = Number(cutLength.value || 0);
+      if (stockLength <= 0 || pieceCount <= 0 || pieceLength <= 0) {
+        theoretical.value = "0";
+        return;
+      }
+      theoretical.value = ((pieceCount * pieceLength) / stockLength).toFixed(4);
+    }
+
+    material.addEventListener("change", updateTheoreticalBars);
+    pieces.addEventListener("input", updateTheoreticalBars);
+    cutLength.addEventListener("input", updateTheoreticalBars);
+    updateTheoreticalBars();
+  })();
+</script>
+{% endblock %}

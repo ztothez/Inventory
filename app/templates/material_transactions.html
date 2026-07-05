@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Material History</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="material-history-filter" type="search" placeholder="Filter history…" autocomplete="off" />
+  </div>
+  <a class="button secondary" href="/inventory">Back</a>
+</div>
+
+<section class="card">
+  <p><strong>Material:</strong> <span class="mono">{{ material.code }}</span> — {{ material.description }}</p>
+  <p><strong>Dimensions:</strong> {{ material.dimensions }}</p>
+  <p><strong>Stock bars:</strong> {{ '%.2f'|format(material.stock_quantity or 0) }} | <strong>Reserved bars:</strong> {{ '%.2f'|format(material.reserved_quantity or 0) }} | <strong>Available bars:</strong> {{ '%.2f'|format(material.available_quantity or 0) }}</p>
+</section>
+
+<table>
+  <thead>
+    <tr>
+      <th>Timestamp</th>
+      <th>Work order</th>
+      <th>Type</th>
+      <th>Change</th>
+      <th>Reason</th>
+      <th>User</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for tx in transactions %}
+    {% set wo = work_orders_by_id.get(tx.work_order_id) if tx.work_order_id else None %}
+    <tr>
+      <td class="mono">{{ tx.created_at }}</td>
+      <td class="mono">
+        {% if wo %}
+          <a href="/work-orders/{{ wo.id }}">{{ wo.work_order_number }}</a>
+        {% else %}
+          -
+        {% endif %}
+      </td>
+      <td>{{ tx.transaction_type }}</td>
+      <td>{{ '%.2f'|format(tx.change_amount or 0) }}</td>
+      <td>{{ tx.reason }}</td>
+      <td>{{ tx.created_by }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  (function () {
+    const input = document.getElementById("material-history-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}

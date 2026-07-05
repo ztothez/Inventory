@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Dashboard</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="dashboard-filter" type="search" placeholder="Filter rows…" autocomplete="off" />
+  </div>
+</div>
+
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <span class="kpi-label">Pending</span>
+    <span class="kpi-value">{{ kpis.pending }}</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">In progress</span>
+    <span class="kpi-value">{{ kpis.in_progress }}</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Completed</span>
+    <span class="kpi-value">{{ kpis.completed }}</span>
+  </div>
+  <div class="kpi-card {% if low_stock %}kpi-alert{% endif %}">
+    <span class="kpi-label">Low-stock materials</span>
+    <span class="kpi-value">{{ low_stock|length }}</span>
+  </div>
+</section>
+
+{% if low_stock %}
+<section class="card warn">
+  <h3 style="margin-top:0">Low-stock alerts</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Material</th>
+          <th>Description</th>
+          <th>Available bars</th>
+          <th>Reorder threshold</th>
+          <th>Suggested order (bars)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in low_stock %}
+        <tr>
+          <td class="mono">{{ item.material.code }}</td>
+          <td>{{ item.material.description }}</td>
+          <td><strong>{{ '%.2f'|format(item.available) }}</strong></td>
+          <td>{{ '%.2f'|format(item.material.reorder_threshold or 0) }}</td>
+          <td><strong>{{ item.suggested_order }}</strong></td>
+          <td><a class="button small" href="/materials/{{ item.material.id }}/transactions">History</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <form method="get" action="/dashboard" class="form-grid" id="dashboard-filter-form">
+    <div class="form-row">
+      <label for="customer_id">Customer</label>
+      <select id="customer_id" name="customer_id">
+        <option value="">All customers</option>
+        {% for c in customers %}
+          <option value="{{ c.id }}" {% if selected_customer_id and (selected_customer_id|int) == c.id %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+  <script>
+    document.getElementById("dashboard-filter-form").addEventListener("submit", function () {
+      const sel = document.getElementById("customer_id");
+      if (!sel.value) sel.disabled = true;
+    });
+  </script>
+  <p class="muted" style="margin-top:10px;">
+    Totals shown are based on completed work orders (job consumptions).
+  </p>
+  <p>
+    <strong>Total bars used:</strong> {{ '%.2f'|format(totals.bars_used or 0) }} |
+    <strong>Net consumed:</strong> {{ '%.2f'|format(totals.net_consumed or 0) }} |
+    <strong>Scrap:</strong> {{ '%.2f'|format(totals.scrap or 0) }} |
+    <strong>Leftover returned:</strong> {{ '%.2f'|format(totals.leftover or 0) }}
+  </p>
+</section>
+
+<table>
+  <thead>
+    <tr>
+      <th>Work order</th>
+      <th>Customer</th>
+      <th>Status</th>
+      <th>Created</th>
+      <th>Started</th>
+      <th>Material</th>
+      <th>Bars used</th>
+      <th>Net consumed</th>
+      <th>Scrap</th>
+      <th>Leftover</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for wo, cons in rows %}
+    <tr>
+      <td class="mono"><a href="/work-orders/{{ wo.id }}">{{ wo.work_order_number }}</a></td>
+      <td>{{ wo.customer }}</td>
+      <td><span class="status status-{{ wo.status }}">{{ wo.status }}</span></td>
+      <td class="mono">{{ wo.created_at }}</td>
+      <td class="mono">{{ wo.started_at or '-' }}</td>
+      <td class="mono">{{ wo.material.code if wo.material else '-' }}</td>
+      <td>{{ '%.2f'|format(cons.bars_used or 0) if cons else '-' }}</td>
+      <td>{{ '%.2f'|format(cons.net_consumed_quantity or 0) if cons else '-' }}</td>
+      <td>{{ '%.2f'|format(cons.scrap_quantity or 0) if cons else '-' }}</td>
+      <td>{{ '%.2f'|format(cons.leftover_quantity or 0) if cons else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  (function () {
+    const input = document.getElementById("dashboard-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}

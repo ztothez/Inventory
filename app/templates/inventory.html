@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Inventory</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="inventory-filter" type="search" placeholder="Filter inventory…" autocomplete="off" />
+  </div>
+  <a class="button secondary" href="/transactions">History</a>
+  <a class="button secondary" href="/materials">Manage materials</a>
+  <a class="button secondary" href="/inventory/export.csv">Export CSV</a>
+</div>
+
+<p class="muted">Shortage warning triggers when available stock bars are below reorder threshold or negative. Bar lengths can be 6000 mm, 9800 mm, or any configured stock length.</p>
+
+{% if low_stock %}
+<div class="error" style="background: var(--warn-bg); color: var(--warn); border-color: #fcd34d;">
+  {{ low_stock|length }} material{{ 's' if low_stock|length != 1 else '' }} at or below reorder threshold —
+  see the <a href="/dashboard">dashboard</a> for reorder suggestions.
+</div>
+{% endif %}
+
+<table>
+  <thead>
+    <tr>
+      <th>Code</th>
+      <th>Description</th>
+      <th>Dimensions</th>
+      <th>Std Bar</th>
+      <th>Stock Bars</th>
+      <th>Reserved Bars</th>
+      <th>Available Bars</th>
+      <th>Reorder threshold</th>
+      <th>Location</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for material in materials %}
+    {% set available = material.available_quantity %}
+    {% set low = (available <= material.reorder_threshold) %}
+    <tr class="{% if available < 0 or low %}warn{% endif %}">
+      <td class="mono">{{ material.code }}</td>
+      <td>{{ material.description }}</td>
+      <td>{{ material.dimensions }}</td>
+      <td>{{ material.standard_length_mm }} mm</td>
+      <td>{{ '%.2f'|format(material.stock_quantity or 0) }}</td>
+      <td>{{ '%.2f'|format(material.reserved_quantity or 0) }}</td>
+      <td><strong>{{ '%.2f'|format(available or 0) }}</strong></td>
+      <td>{{ '%.2f'|format(material.reorder_threshold or 0) }}</td>
+      <td>{{ material.location or '-' }}</td>
+      <td>
+        <a class="button small" href="/materials/{{ material.id }}/transactions">History</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<section class="card" style="margin-top:16px;">
+  <h3>Quick stock adjustment</h3>
+  {% include "partials/form_errors.html" %}
+  <form method="post" action="/inventory/adjust" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div class="form-row">
+      <label for="material_id">Material</label>
+      <select id="material_id" name="material_id" required>
+        {% for m in materials %}
+          <option value="{{ m.id }}">{{ m.code }} — {{ m.standard_length_mm }} mm — avail {{ '%.2f'|format(m.available_quantity or 0) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="delta">Stock change (bars)</label>
+      <input id="delta" name="delta" type="number" step="0.01" required placeholder="e.g. 5 or -2" />
+    </div>
+    <div class="form-row">
+      <label for="reason">Reason</label>
+      <input id="reason" name="reason" required placeholder="Goods in, correction, recount..." />
+    </div>
+    <button type="submit">Apply adjustment</button>
+  </form>
+</section>
+
+<script>
+  (function () {
+    const input = document.getElementById("inventory-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}

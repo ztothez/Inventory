@@ -1,0 +1,22 @@
+[Unit]
+Description=Pipe Production Inventory System
+After=network.target
+
+[Service]
+User=pipeapp
+Group=pipeapp
+WorkingDirectory=/opt/pipe-system/appsrc
+EnvironmentFile=/etc/pipe-system.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/pipe-system/appsrc/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/pipe-system/data /opt/pipe-system/backups
+
+[Install]
+WantedBy=multi-user.target

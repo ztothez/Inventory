@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Transaction History</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="transactions-filter" type="search" placeholder="Filter transactions…" autocomplete="off" />
+  </div>
+  <a class="button secondary" href="/transactions/export.csv">Export CSV</a>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Timestamp</th>
+      <th>Material</th>
+      <th>Work order</th>
+      <th>Type</th>
+      <th>Change</th>
+      <th>Reason</th>
+      <th>User</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for tx, material, wo in rows %}
+    <tr>
+      <td class="mono">{{ tx.created_at }}</td>
+      <td class="mono">{{ material.code }}</td>
+      <td class="mono">
+        {% if wo and wo.id %}
+          <a href="/work-orders/{{ wo.id }}">{{ wo.work_order_number }}</a>
+        {% else %}
+          -
+        {% endif %}
+      </td>
+      <td>{{ tx.transaction_type }}</td>
+      <td>{{ '%.2f'|format(tx.change_amount or 0) }}</td>
+      <td>{{ tx.reason }}</td>
+      <td>{{ tx.created_by }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  (function () {
+    const input = document.getElementById("transactions-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}

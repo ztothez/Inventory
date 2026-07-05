@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Materials</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="materials-filter" type="search" placeholder="Filter materials…" autocomplete="off" />
+  </div>
+  <a class="button secondary" href="/materials/new">New material</a>
+</div>
+
+{% include "partials/form_errors.html" %}
+
+<table>
+  <thead>
+    <tr>
+      <th>Code</th>
+      <th>Description</th>
+      <th>Dimensions</th>
+      <th>Std Bar</th>
+      <th>Stock Bars</th>
+      <th>Reserved Bars</th>
+      <th>Available Bars</th>
+      <th>Reorder threshold</th>
+      <th>Location</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for m in materials %}
+    {% set available = m.available_quantity %}
+    {% set low = (available <= m.reorder_threshold) %}
+    <tr class="{% if available < 0 or low %}warn{% endif %}">
+      <td class="mono">{{ m.code }}</td>
+      <td>{{ m.description }}</td>
+      <td>{{ m.dimensions }}</td>
+      <td>{{ m.standard_length_mm }} mm</td>
+      <td>{{ '%.2f'|format(m.stock_quantity or 0) }}</td>
+      <td>{{ '%.2f'|format(m.reserved_quantity or 0) }}</td>
+      <td><strong>{{ '%.2f'|format(available or 0) }}</strong></td>
+      <td>{{ '%.2f'|format(m.reorder_threshold or 0) }}</td>
+      <td>{{ m.location or '-' }}</td>
+      <td>
+        <a class="button small" href="/materials/{{ m.id }}/transactions">History</a>
+        <a class="button small secondary" href="/materials/{{ m.id }}/edit">Edit</a>
+        <form method="post" action="/materials/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('Delete material? This will fail if referenced by work orders.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button class="small danger" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  (function () {
+    const input = document.getElementById("materials-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}

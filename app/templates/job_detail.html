@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Job Detail</h2>
+  <a class="button secondary" href="/">Back</a>
+</div>
+
+<section class="card">
+  <p><strong>Work order:</strong> <span class="mono">{{ work_order.work_order_number }}</span></p>
+  <p><strong>Created:</strong> <span class="mono">{{ work_order.created_at }}</span></p>
+  <p><strong>Started:</strong> <span class="mono">{{ work_order.started_at or '-' }}</span></p>
+  <p><strong>Customer:</strong> {{ work_order.customer }}</p>
+  <p><strong>Product:</strong> {{ work_order.product }}</p>
+  <p><strong>Part:</strong> {{ work_order.part }}</p>
+  <p><strong>Program:</strong> {{ work_order.program or '-' }}</p>
+  <p><strong>Status:</strong> <span class="status status-{{ work_order.status }}">{{ work_order.status }}</span></p>
+  <p><strong>Pieces needed:</strong> {{ work_order.required_pieces }}</p>
+  <p><strong>Cut length per piece:</strong> {{ work_order.cut_length_mm }} mm</p>
+  <p><strong>Cutting time (per piece):</strong> <span class="mono">{{ format_duration(work_order.cutting_time_seconds) }}</span></p>
+  <p><strong>Theoretical stock bars:</strong> {{ '%.4f'|format(work_order.required_quantity) }}</p>
+</section>
+
+<section class="card">
+  <h3>Linked Material</h3>
+  {% if work_order.material %}
+    <p><strong>Code:</strong> {{ work_order.material.code }}</p>
+    <p><strong>Description:</strong> {{ work_order.material.description }}</p>
+    <p><strong>Dimensions:</strong> {{ work_order.material.dimensions }}</p>
+    <p><strong>Standard length:</strong> {{ work_order.material.standard_length_mm }} mm</p>
+    <p><strong>Stock bars:</strong> {{ '%.2f'|format(work_order.material.stock_quantity or 0) }}</p>
+    <p><strong>Reserved bars:</strong> {{ '%.2f'|format(work_order.material.reserved_quantity or 0) }}</p>
+    <p><strong>Available bars:</strong> {{ '%.2f'|format(work_order.material.available_quantity or 0) }}</p>
+  {% else %}
+    <p class="muted">No material is linked to this work order.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="complete">
+  <h3>Complete Job</h3>
+  <p class="muted">Complete the job by entering how many stock bars were pulled and how much reusable remnant came back.</p>
+  {% include "partials/form_errors.html" %}
+  {% if work_order.status in ['pending', 'in_progress'] and work_order.material %}
+  <form method="post" action="/work-orders/{{ work_order.id }}/complete" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div class="form-row">
+      <label for="bars_used">Bars pulled from stock</label>
+      <input id="bars_used" type="number" step="0.01" min="0.01" name="bars_used" required />
+    </div>
+    <div class="form-row">
+      <label for="scrap_length_mm">Scrap length total (mm)</label>
+      <input id="scrap_length_mm" type="number" step="1" min="0" name="scrap_length_mm" value="0" />
+    </div>
+    <div class="form-row">
+      <label for="leftover_length_mm">Reusable remnant returned (mm)</label>
+      <input id="leftover_length_mm" type="number" step="1" min="0" name="leftover_length_mm" value="0" />
+    </div>
+    <button type="submit">Complete and Deduct Stock</button>
+  </form>
+  {% elif work_order.status == 'completed' %}
+    <p>This work order has already been completed.</p>
+  {% elif work_order.status == 'cancelled' %}
+    <p>This work order has been cancelled.</p>
+  {% elif not work_order.material %}
+    <p class="muted">Link a material before completing this job.</p>
+  {% else %}
+    <p class="muted">This work order cannot be completed from its current status.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h3>Recent Transactions (for this job)</h3>
+  {% if transactions %}
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>Type</th>
+        <th>Change</th>
+        <th>Reason</th>
+        <th>User</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tx in transactions %}
+      <tr>
+        <td class="mono">{{ tx.created_at }}</td>
+        <td>{{ tx.transaction_type }}</td>
+        <td>{{ tx.change_amount }}</td>
+        <td>{{ tx.reason }}</td>
+        <td>{{ tx.created_by }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>No transactions yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

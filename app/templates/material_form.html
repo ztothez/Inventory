@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ title }}</h2>
+
+<section class="card">
+  {% include "partials/form_errors.html" %}
+  <form method="post" action="{{ action }}" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div class="form-row">
+      <label for="code">Code</label>
+      <input id="code" name="code" value="{{ form.code or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="description">Description</label>
+      <input id="description" name="description" value="{{ form.description or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="dimensions">Dimensions</label>
+      <input id="dimensions" name="dimensions" value="{{ form.dimensions or '' }}" required />
+    </div>
+    <div class="form-row">
+      <label for="standard_length_mm">Standard length (mm)</label>
+      <input id="standard_length_mm" name="standard_length_mm" type="number" step="1" min="1" value="{{ form.standard_length_mm or 6000 }}" required />
+      <div class="muted">Use `6000` for normal stock bars, or longer values like `9800` when needed.</div>
+    </div>
+    <div class="form-row">
+      <label for="stock_quantity">Stock bars</label>
+      <input id="stock_quantity" name="stock_quantity" type="number" step="0.01" value="{{ form.stock_quantity or 0 }}" required />
+    </div>
+    <div class="form-row">
+      <label for="reserved_quantity">Reserved bars</label>
+      <input id="reserved_quantity" name="reserved_quantity" type="number" step="0.01" value="{{ form.reserved_quantity or 0 }}" required />
+    </div>
+    {% if require_reason %}
+    <div class="form-row">
+      <label for="reason">Reason (audit)</label>
+      <input id="reason" name="reason" required placeholder="Why are stock/reserved values changing?" />
+    </div>
+    {% endif %}
+    <div class="form-row">
+      <label for="reorder_threshold">Reorder threshold (bars)</label>
+      <input id="reorder_threshold" name="reorder_threshold" type="number" step="0.01" value="{{ form.reorder_threshold or 0 }}" required />
+    </div>
+    <div class="form-row">
+      <label for="location">Location</label>
+      <input id="location" name="location" value="{{ form.location or '' }}" />
+    </div>
+    <div style="display:flex; gap:10px;">
+      <button type="submit">{{ submit_label }}</button>
+      <a class="button secondary" href="/materials">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

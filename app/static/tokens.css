@@ -1,0 +1,45 @@
+/* Design tokens — single source of truth for the Inventory app theme.
+   Kept separate from component styles (styles.css) so the theme can be
+   swapped without touching layout rules. */
+
+:root {
+  /* Surfaces */
+  --bg: #f1f5f9;
+  --card: #ffffff;
+  --surface-raised: #f8fafc;
+  --topbar-bg: #0f172a;
+  --topbar-text: #e2e8f0;
+
+  /* Text */
+  --text: #0f172a;
+  --text-muted: #64748b;
+
+  /* Borders */
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Brand */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #dbeafe;
+
+  /* Semantic */
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --warn-border: #fcd34d;
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --info-soft: #dbeafe;
+
+  /* Typography */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  /* Shape & elevation */
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+}

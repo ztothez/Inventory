@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+deploy/*.pem
+
+# Databases (never commit real data)
+*.sqlite3
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Client data — must never reach the public repo
+fwdfwlst/
+"tool 3"/
+tool 3/
+source-pictures/
+GetLstNameTime.csv
+*.lst
+*.csv
+HANDOVER.md
+pipe_system_mvp.md
+desing_plan.md
+PRD.md
+index.html
+index_copy.html
+.claude/
+
+# Node
+node_modules/
+package-lock.json
+
+# Build / OS
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db

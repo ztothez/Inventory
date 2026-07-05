@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .review-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .review-header h2 { margin: 0; }
+  .review-header .spacer { flex: 1; }
+  .row-count {
+    background: #e0e7ff;
+    color: #3730a3;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .scroll-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: #1e40af;
+  }
+  .scroll-hint svg { flex-shrink: 0; }
+
+  /* Sticky thead */
+  .table-wrap { max-height: calc(100vh - 220px); overflow: auto; }
+  .table-wrap table { min-width: 1280px; }
+  .table-wrap thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #eef3f8;
+    white-space: nowrap;
+  }
+
+  /* Row states */
+  .table-wrap tbody tr:hover td { background: #f0f4ff; }
+  .table-wrap tbody tr:nth-child(even) td { background: #fafbfc; }
+  .table-wrap tbody tr:nth-child(even):hover td { background: #f0f4ff; }
+
+  /* Invalid highlight */
+  input:invalid, select:invalid {
+    border-color: #f87171;
+    background: #fff5f5;
+  }
+  input:focus, select:focus { outline: 2px solid #93c5fd; outline-offset: 1px; }
+
+  /* Input widths inside table cells */
+  .table-wrap input, .table-wrap select {
+    box-sizing: border-box;
+    height: 32px;
+    padding: 4px 6px;
+    font-size: 13px;
+    border-radius: 5px;
+    width: 100%;
+  }
+  .table-wrap td { vertical-align: middle; padding: 5px 6px; }
+  .table-wrap th { padding: 8px 8px; font-size: 13px; }
+
+  /* Cell width classes */
+  .col-file    { width: 130px; min-width: 130px; }
+  .col-order   { width: 140px; min-width: 120px; }
+  .col-cust    { width: 160px; min-width: 140px; }
+  .col-matraw  { width: 110px; min-width: 100px; }
+  .col-mat     { width: 210px; min-width: 180px; }
+  .col-dims    { width: 130px; min-width: 110px; }
+  .col-len     { width: 110px; min-width: 90px; }
+  .col-time    { width: 90px;  min-width: 80px; }
+  .col-total   { width: 90px;  min-width: 80px; }
+  .col-pcs     { width: 80px;  min-width: 70px; }
+  .col-prod    { width: 180px; min-width: 150px; }
+  .col-part    { width: 160px; min-width: 130px; }
+
+  /* Action bar */
+  .action-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .action-bar .muted { font-size: 13px; }
+
+  @media (max-width: 640px) {
+    .review-header { gap: 8px; }
+    .review-header .spacer { display: none; }
+    .review-header .row-count { display: none; }
+  }
+</style>
+
+<div class="review-header">
+  <h2>Import review</h2>
+  <span class="row-count">{{ rows|length }} row{{ 's' if rows|length != 1 else '' }}</span>
+  <div class="spacer"></div>
+  <a class="button secondary" href="/imports/lst">Back</a>
+  <button type="submit" form="review-form">Create work orders</button>
+</div>
+
+{% include "partials/form_errors.html" %}
+
+<div class="scroll-hint">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>
+  </svg>
+  Scroll horizontally to see all columns — trackpad swipe or Shift&thinsp;+&thinsp;mouse wheel.
+</div>
+
+<form id="review-form" method="post" action="/imports/lst/commit" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <input type="hidden" name="row_count" value="{{ rows|length }}" />
+
+  <div class="table-wrap">
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th class="col-file">Filename</th>
+          <th class="col-order">Work order #</th>
+          <th class="col-cust">Customer</th>
+          <th class="col-matraw">Material (raw)</th>
+          <th class="col-mat">Material match</th>
+          <th class="col-dims">Dimensions</th>
+          <th class="col-len">Cut length mm</th>
+          <th class="col-time">Part time</th>
+          <th class="col-pcs">Pieces</th>
+          <th class="col-total">Total time</th>
+          <th class="col-prod">Product</th>
+          <th class="col-part">Part</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        {% set i = loop.index0 %}
+        <tr>
+          <td class="mono col-file" title="{{ r.file_name }}">
+            {{ r.file_name }}
+            <input type="hidden" name="file_name_{{ i }}" value="{{ r.file_name }}" />
+            <input type="hidden" name="cutting_time_seconds_{{ i }}" value="{{ r.cutting_time_seconds or '' }}" />
+          </td>
+          <td class="col-order">
+            <input name="work_order_number_{{ i }}"
+                   value="{{ r.work_order_number or '' }}"
+                   placeholder="Order #" />
+          </td>
+          <td class="col-cust">
+            <select name="customer_id_{{ i }}">
+              <option value="" disabled {% if not r.customer_id %}selected{% endif %}>Select…</option>
+              {% for c in customers %}
+                <option value="{{ c.id }}" {% if c.id == r.customer_id %}selected{% endif %}>{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td class="mono col-matraw" title="{{ r.material or '' }}">{{ r.material or '—' }}</td>
+          <td class="col-mat">
+            <select name="material_id_{{ i }}" required>
+              <option value="" disabled {% if not r.material_id %}selected{% endif %}>Select…</option>
+              {% for m in materials %}
+                <option value="{{ m.id }}" {% if m.id == r.material_id %}selected{% endif %}>
+                  {{ m.code }} ({{ m.dimensions }}) — {{ m.standard_length_mm }} mm
+                </option>
+              {% endfor %}
+            </select>
+          </td>
+          <td class="mono col-dims">
+            {{ r.dimensions or '—' }}
+            <input type="hidden" name="dimensions_{{ i }}" value="{{ r.dimensions or '' }}" />
+          </td>
+          <td class="col-len">
+            <input name="cut_length_mm_{{ i }}"
+                   type="number" step="1" min="1"
+                   value="{{ r.length_mm or '' }}"
+                   placeholder="mm"
+                   required />
+          </td>
+          <td class="mono col-time">{{ format_duration(r.cutting_time_seconds) }}</td>
+          <td class="col-pcs">
+            <input name="required_pieces_{{ i }}"
+                   type="number" step="1" min="1"
+                   value="{{ r.required_pieces or 1 }}"
+                   data-part-seconds="{{ r.cutting_time_seconds or 0 }}"
+                   data-total-target="total-{{ i }}"
+                   required />
+          </td>
+          <td class="mono col-total" id="total-{{ i }}">
+            {%- if r.cutting_time_seconds -%}
+              {{ format_duration((r.cutting_time_seconds or 0) * (r.required_pieces or 1)) }}
+            {%- else -%}—{%- endif -%}
+          </td>
+          <td class="col-prod">
+            <input name="product_{{ i }}" value="{{ r.product or r.dimensions or '' }}" required />
+          </td>
+          <td class="col-part">
+            <input name="part_{{ i }}" value="{{ r.part or r.file_name }}" required />
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="action-bar">
+    <button type="submit">Create work orders</button>
+    <span class="muted">{{ rows|length }} row{{ 's' if rows|length != 1 else '' }} will be imported</span>
+    <div class="spacer"></div>
+    <a class="button secondary" href="/imports/lst">Cancel</a>
+  </div>
+</form>
+
+<script>
+  (function () {
+    function fmtSeconds(total) {
+      total = Math.max(0, Math.round(total));
+      var h = Math.floor(total / 3600);
+      var m = Math.floor((total % 3600) / 60);
+      var s = total % 60;
+      return [h, m, s].map(function(v){ return String(v).padStart(2,'0'); }).join(':');
+    }
+
+    document.querySelectorAll("input[data-part-seconds]").forEach(function (input) {
+      var partSec = parseInt(input.dataset.partSeconds, 10) || 0;
+      var target  = document.getElementById(input.dataset.totalTarget);
+      if (!target) return;
+      input.addEventListener("input", function () {
+        var pieces = parseInt(input.value, 10) || 0;
+        target.textContent = partSec > 0 ? fmtSeconds(partSec * pieces) : '—';
+      });
+    });
+  })();
+
+  (function () {
+    const form = document.getElementById("review-form");
+    if (!form) return;
+    form.addEventListener("submit", function (e) {
+      const invalid = form.querySelectorAll(":invalid");
+      if (invalid.length) {
+        e.preventDefault();
+        invalid[0].scrollIntoView({ behavior: "smooth", block: "center" });
+        invalid[0].focus();
+        invalid.forEach(function (el) {
+          el.classList.add("shake");
+          setTimeout(function () { el.classList.remove("shake"); }, 600);
+        });
+      }
+    });
+  })();
+</script>
+{% endblock %}

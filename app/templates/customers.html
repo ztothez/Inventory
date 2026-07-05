@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2 style="margin:0">Customers</h2>
+  <div class="spacer"></div>
+  <div class="table-filter">
+    <input id="customers-filter" type="search" placeholder="Filter customers…" autocomplete="off" />
+  </div>
+  <a class="button secondary" href="/customers/new">New customer</a>
+</div>
+
+{% include "partials/form_errors.html" %}
+
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Created</th>
+      <th>Archived</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for c in customers %}
+    <tr class="{% if c.archived_at %}warn{% endif %}">
+      <td>{{ c.name }}</td>
+      <td class="mono">{{ c.created_at }}</td>
+      <td class="mono">{{ c.archived_at or '-' }}</td>
+      <td>
+        <a class="button small secondary" href="/customers/{{ c.id }}/edit">Edit</a>
+        {% if not c.archived_at %}
+        <form method="post" action="/customers/{{ c.id }}/archive" style="display:inline" onsubmit="return confirm('Archive customer?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button class="small danger" type="submit">Archive</button>
+        </form>
+        {% else %}
+        <form method="post" action="/customers/{{ c.id }}/unarchive" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button class="small secondary" type="submit">Unarchive</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  (function () {
+    const input = document.getElementById("customers-filter");
+    if (!input) return;
+    const tbody = document.querySelector("table tbody");
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("tr"));
+    function apply() {
+      const q = (input.value || "").trim().toLowerCase();
+      for (const row of rows) {
+        const text = (row.textContent || "").toLowerCase();
+        row.style.display = !q || text.includes(q) ? "" : "none";
+      }
+    }
+    input.addEventListener("input", apply);
+  })();
+</script>
+{% endblock %}
+

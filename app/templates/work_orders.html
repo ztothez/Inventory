@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  dialog {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 24px;
+    max-width: 420px;
+    width: 100%;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.35); }
+  dialog h3 { margin: 0 0 4px 0; font-size: 16px; }
+  dialog .dialog-sub { color: #6b7280; font-size: 13px; margin-bottom: 16px; }
+  dialog .form-grid { max-width: none; }
+  dialog .dialog-actions { display: flex; gap: 8px; margin-top: 16px; }
+
+  .pagination {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .pagination a, .pagination span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+    text-decoration: none;
+    color: var(--text);
+    background: var(--card);
+  }
+  .pagination a:hover { background: #eef3f8; }
+  .pagination .current { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+  .pagination .disabled { color: #9ca3af; pointer-events: none; }
+  .page-info { font-size: 13px; color: #6b7280; margin-left: 6px; }
+</style>
+
+<div class="toolbar">
+  <h2 style="margin:0">Work Orders</h2>
+  <div class="spacer"></div>
+  <form method="get" action="/" style="display:flex; gap:8px; align-items:center;">
+    <input name="q" type="search" value="{{ q }}" placeholder="Search orders…" autocomplete="off"
+           style="width:220px; height:36px; padding:0 10px; border:1px solid var(--border); border-radius:6px;" />
+    {% if q %}<a class="button secondary" href="/" style="height:36px; line-height:36px; padding:0 12px;">✕</a>{% endif %}
+  </form>
+  <a class="button secondary" href="/work-orders/new">New work order</a>
+</div>
+
+{% include "partials/form_errors.html" %}
+
+{% if q %}
+<p class="muted" style="margin-bottom:8px;">
+  Showing {{ total }} result{{ 's' if total != 1 else '' }} for "<strong>{{ q }}</strong>"
+</p>
+{% endif %}
+
+<table>
+  <thead>
+    <tr>
+      <th>Priority</th>
+      <th>Work Order</th>
+      <th>Customer</th>
+      <th>Product</th>
+      <th>Part</th>
+      <th>Material</th>
+      <th>Pieces</th>
+      <th>Cut Length</th>
+      <th>Part time</th>
+      <th>Total time</th>
+      <th>Theoretical Bars</th>
+      <th>Created</th>
+      <th>Started</th>
+      <th>Status</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for order in work_orders %}
+    <tr>
+      <td class="mono">{{ order.priority or '-' }}</td>
+      <td class="mono">{{ order.work_order_number }}</td>
+      <td>{{ order.customer }}</td>
+      <td>{{ order.product }}</td>
+      <td>{{ order.part }}</td>
+      <td>
+        {% if order.material %}
+          {{ order.material.code }}
+          <div class="muted">{{ order.material.dimensions }}</div>
+          <div class="muted">{{ order.material.standard_length_mm }} mm stock bar</div>
+        {% else %}
+          <span class="muted">No material linked</span>
+        {% endif %}
+      </td>
+      <td>{{ order.required_pieces }}</td>
+      <td>{{ order.cut_length_mm }} mm</td>
+      <td class="mono">{{ format_duration(order.cutting_time_seconds) }}</td>
+      <td class="mono">
+        {% if order.cutting_time_seconds %}
+          {{ format_duration((order.cutting_time_seconds or 0) * (order.required_pieces or 0)) }}
+        {% else %}
+          -
+        {% endif %}
+      </td>
+      <td>{{ '%.4f'|format(order.required_quantity) }}</td>
+      <td class="mono">{{ order.created_at }}</td>
+      <td class="mono">{{ order.started_at or '-' }}</td>
+      <td><span class="status status-{{ order.status }}">{{ order.status }}</span></td>
+      <td>
+        <a class="button small" href="/work-orders/{{ order.id }}">Open</a>
+        {% if order.status == 'pending' %}
+        <form method="post" action="/work-orders/{{ order.id }}/start" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button class="small" type="submit">Start</button>
+        </form>
+        {% endif %}
+        {% if order.status == 'in_progress' and order.material %}
+        <button class="small"
+                onclick="openCompleteDialog({{ order.id }}, '{{ order.work_order_number }}', {{ '%.2f'|format(order.required_quantity) }})">
+          Complete
+        </button>
+        {% endif %}
+        <a class="button small secondary" href="/work-orders/{{ order.id }}/edit">Edit</a>
+        {% if order.status != 'completed' and order.status != 'cancelled' %}
+          <form method="post" action="/work-orders/{{ order.id }}/cancel" style="display:inline" onsubmit="return confirm('Cancel work order?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button class="small danger" type="submit">Cancel</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    {% if not work_orders %}
+    <tr><td colspan="15" style="text-align:center; color:#6b7280; padding:24px;">No work orders found.</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+
+{% if total_pages > 1 %}
+<div class="pagination">
+  {% if page > 1 %}
+    <a href="/?page={{ page - 1 }}{% if q %}&q={{ q }}{% endif %}" title="Previous">&#8592;</a>
+  {% else %}
+    <span class="disabled">&#8592;</span>
+  {% endif %}
+
+  {% for p in range(1, total_pages + 1) %}
+    {% if p == page %}
+      <span class="current">{{ p }}</span>
+    {% elif p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
+      <a href="/?page={{ p }}{% if q %}&q={{ q }}{% endif %}">{{ p }}</a>
+    {% elif p == page - 3 or p == page + 3 %}
+      <span style="border:none; background:none; min-width:auto; padding:0 2px;">…</span>
+    {% endif %}
+  {% endfor %}
+
+  {% if page < total_pages %}
+    <a href="/?page={{ page + 1 }}{% if q %}&q={{ q }}{% endif %}" title="Next">&#8594;</a>
+  {% else %}
+    <span class="disabled">&#8594;</span>
+  {% endif %}
+
+  <span class="page-info">{{ total }} total</span>
+</div>
+{% endif %}
+
+<dialog id="complete-dialog">
+  <h3 id="complete-dialog-title">Complete work order</h3>
+  <p class="dialog-sub" id="complete-dialog-sub"></p>
+  <form method="post" id="complete-dialog-form" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div class="form-row">
+      <label for="dlg-bars-used">Bars pulled from stock</label>
+      <input id="dlg-bars-used" name="bars_used" type="number" step="0.01" min="0.01" required />
+    </div>
+    <div class="form-row">
+      <label for="dlg-scrap">Scrap length total (mm)</label>
+      <input id="dlg-scrap" name="scrap_length_mm" type="number" step="1" min="0" value="0" />
+    </div>
+    <div class="form-row">
+      <label for="dlg-leftover">Reusable remnant returned (mm)</label>
+      <input id="dlg-leftover" name="leftover_length_mm" type="number" step="1" min="0" value="0" />
+    </div>
+    <div class="dialog-actions">
+      <button type="submit">Complete and deduct stock</button>
+      <button type="button" class="secondary" onclick="document.getElementById('complete-dialog').close()">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  function openCompleteDialog(id, number, requiredBars) {
+    var dialog = document.getElementById('complete-dialog');
+    document.getElementById('complete-dialog-title').textContent = 'Complete — ' + number;
+    document.getElementById('complete-dialog-sub').textContent = 'Theoretical bars needed: ' + requiredBars.toFixed(2);
+    document.getElementById('complete-dialog-form').action = '/work-orders/' + id + '/complete';
+    document.getElementById('dlg-bars-used').value = requiredBars.toFixed(2);
+    document.getElementById('dlg-scrap').value = 0;
+    document.getElementById('dlg-leftover').value = 0;
+    dialog.showModal();
+  }
+
+  document.getElementById('complete-dialog').addEventListener('click', function (e) {
+    if (e.target === this) this.close();
+  });
+</script>
+{% endblock %}
