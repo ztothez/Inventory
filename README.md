@@ -1,6 +1,6 @@
 # Pipe Production & Inventory Sync System
 
-A production-floor inventory system for metal tube/pipe cutting workshops. It links work orders to raw-material stock so that completing a job automatically deducts stock bars, returns reusable remnants, and writes a full audit trail — replacing error-prone spreadsheet tracking.
+A production-floor inventory system for metal tube/pipe cutting workshops. It links work orders to raw-material stock so that completing a job automatically deducts stock bars, returns reusable remnants, and writes a full audit trail instead of error-prone spreadsheet tracking.
 
 Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No frontend framework, no build step: one process, one SQLite file, deployable on any small VM.
 
@@ -8,15 +8,15 @@ Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No fronten
 
 ## Features
 
-- **Work order queue** — prioritized open queue with search, pagination, and one-click start/complete/cancel actions.
-- **Stock reservation** — creating a work order reserves the theoretical number of stock bars; editing or cancelling adjusts the reservation automatically.
-- **Job completion flow** — record bars pulled, scrap length, and reusable remnant returned; stock and audit trail update in one transaction.
-- **Low-stock alerts & reorder suggestions** — dashboard flags materials at or below their reorder threshold and suggests an order quantity.
-- **Dashboard KPIs** — open/in-progress/completed counts, per-customer consumption totals, scrap and leftover tracking.
-- **`.lst` file import** — batch-import work orders from laser/saw machine `.lst` files with a review step before commit.
-- **CSV exports** — inventory levels and full transaction history export for reporting and ERP hand-off.
-- **Full audit trail** — every stock change (reserve, consume, adjust, return) is logged with reason and actor.
-- **Customer management** — customer registry with archive/unarchive, linked to work orders and dashboard filters.
+- **Work order queue**: prioritized open queue with search, pagination, and one-click start/complete/cancel actions.
+- **Stock reservation**: creating a work order reserves the theoretical number of stock bars; editing or cancelling adjusts the reservation automatically.
+- **Job completion flow**: record bars pulled, scrap length, and reusable remnant returned; stock and audit trail update in one transaction.
+- **Low-stock alerts & reorder suggestions**: dashboard flags materials at or below their reorder threshold and suggests an order quantity.
+- **Dashboard KPIs**: open/in-progress/completed counts, per-customer consumption totals, scrap and leftover tracking.
+- **`.lst` file import**: batch-import work orders from laser/saw machine `.lst` files with a review step before commit.
+- **CSV exports**: inventory levels and full transaction history export for reporting and ERP hand-off.
+- **Full audit trail**: every stock change (reserve, consume, adjust, return) is logged with reason and actor.
+- **Customer management**: customer registry with archive/unarchive, linked to work orders and dashboard filters.
 
 ![Dashboard with low-stock alerts](docs/screenshots/dashboard.png)
 
@@ -27,7 +27,7 @@ Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No fronten
 - HTTP Basic authentication (enforced automatically in production, minimum 16-character password).
 - CSRF protection with double-submit cookie on all mutating requests, including multipart uploads.
 - Security headers: CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, HSTS in production.
-- Trusted-host validation — wildcard hosts rejected in production.
+- Trusted-host validation: wildcard hosts rejected in production.
 - API docs and demo seeding disabled by default in production.
 - Upload limits on `.lst` import (file count, file size, row count).
 
@@ -42,11 +42,11 @@ SEED_DEMO_DATA=true uvicorn app.main:app --reload
 
 Open:
 
-- `http://127.0.0.1:8000/` — work order queue
-- `http://127.0.0.1:8000/dashboard` — KPIs and low-stock alerts
-- `http://127.0.0.1:8000/inventory` — stock levels and quick adjustments
-- `http://127.0.0.1:8000/transactions` — audit trail
-- `http://127.0.0.1:8000/healthz` — health check
+- `http://127.0.0.1:8000/`: work order queue
+- `http://127.0.0.1:8000/dashboard`: KPIs and low-stock alerts
+- `http://127.0.0.1:8000/inventory`: stock levels and quick adjustments
+- `http://127.0.0.1:8000/transactions`: audit trail
+- `http://127.0.0.1:8000/healthz`: health check
 
 Demo data (generic sample customers and materials) is seeded on first start when `SEED_DEMO_DATA=true`.
 
@@ -54,7 +54,7 @@ Demo data (generic sample customers and materials) is seeded on first start when
 
 1. Configure each material with its stock bar length (e.g. `6000` mm or `9800` mm) and a reorder threshold.
 2. Plan each work order by `pieces needed` × `cut length per piece`; the system computes theoretical bars and reserves stock.
-3. On completion, enter `bars pulled`, `scrap length`, and `reusable remnant returned` — stock is deducted, the remnant is credited back, and everything is written to the transaction log.
+3. On completion, enter `bars pulled`, `scrap length`, and `reusable remnant returned`. Stock is deducted, the remnant is credited back, and everything is written to the transaction log.
 
 ## Tests
 
