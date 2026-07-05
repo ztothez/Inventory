@@ -1,45 +1,108 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import secrets
 from urllib.parse import parse_qs
 
 from fastapi import HTTPException, Request, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from sqlalchemy.orm import Session
+from sqlalchemy.sql import func
 from starlette.responses import PlainTextResponse
 
 from app.core.config import settings
+from app.models.user import AppUser
 
 security = HTTPBasic(auto_error=False)
 CSRF_COOKIE_NAME = "csrf_token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+PASSWORD_ITERATIONS = 260_000
+ROLE_LEVELS = {"viewer": 10, "operator": 20, "admin": 30}
 
 
 def is_auth_configured() -> bool:
     return settings.auth_enabled
 
 
-def require_authenticated_user(
-    credentials: HTTPBasicCredentials | None,
-) -> None:
-    if not is_auth_configured():
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS)
+    return "pbkdf2_sha256${}${}${}".format(
+        PASSWORD_ITERATIONS,
+        base64.b64encode(salt).decode("ascii"),
+        base64.b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, iterations_raw, salt_raw, digest_raw = stored_hash.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        iterations = int(iterations_raw)
+        salt = base64.b64decode(salt_raw.encode("ascii"))
+        expected = base64.b64decode(digest_raw.encode("ascii"))
+    except (ValueError, TypeError):
+        return False
+
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(digest, expected)
+
+
+def ensure_bootstrap_admin(db: Session) -> None:
+    if not settings.auth_enabled:
         return
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required.",
-            headers={"WWW-Authenticate": "Basic"},
+    user = db.query(AppUser).filter(AppUser.username == settings.admin_username).first()
+    password_hash = hash_password(settings.admin_password or "")
+    if user is None:
+        db.add(
+            AppUser(
+                username=settings.admin_username,
+                password_hash=password_hash,
+                role="admin",
+                is_active=True,
+            )
         )
+    else:
+        user.password_hash = password_hash
+        user.role = "admin"
+        user.is_active = True
+    db.commit()
 
-    valid_username = secrets.compare_digest(credentials.username, settings.admin_username or "")
-    valid_password = secrets.compare_digest(credentials.password, settings.admin_password or "")
-    if valid_username and valid_password:
-        return
 
-    raise HTTPException(
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid credentials.",
+        detail=detail,
         headers={"WWW-Authenticate": "Basic"},
     )
+
+
+def require_authenticated_user(
+    credentials: HTTPBasicCredentials | None,
+    db: Session,
+    *,
+    minimum_role: str = "viewer",
+) -> AppUser | None:
+    if not is_auth_configured():
+        return None
+    if credentials is None:
+        raise _unauthorized("Authentication required.")
+
+    user = db.query(AppUser).filter(AppUser.username == credentials.username).first()
+    if not user or not user.is_active or not verify_password(credentials.password, user.password_hash):
+        raise _unauthorized("Invalid credentials.")
+
+    required_level = ROLE_LEVELS.get(minimum_role, ROLE_LEVELS["viewer"])
+    actual_level = ROLE_LEVELS.get(user.role, 0)
+    if actual_level < required_level:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role.")
+
+    user.last_login_at = func.now()
+    db.commit()
+    return user
 
 
 def get_csrf_token(request: Request) -> str:

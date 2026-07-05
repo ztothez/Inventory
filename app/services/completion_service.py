@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models.consumption import JobConsumption
 from app.models.work_order import WorkOrder
-from app.services.inventory_service import InventoryError, adjust_reserved, adjust_stock, ensure_can_consume
+from app.services.inventory_service import adjust_reserved, adjust_stock
 
 
 class CompletionError(Exception):
@@ -48,22 +48,15 @@ def complete_work_order(
     returned_bars = leftover_length_mm / bar_length_mm if leftover_length_mm > 0 else 0.0
     net_consumed_bars = max(bars_used - returned_bars, 0.0)
 
-    try:
-        ensure_can_consume(material, bars_used)
-    except InventoryError as exc:
-        raise CompletionError(str(exc)) from exc
-
-    # If this work order was reserving stock, release that reservation on completion.
-    if work_order.status in {"pending", "in_progress"}:
-        if work_order.required_quantity and work_order.required_quantity > 0:
-            adjust_reserved(
-                db,
-                material=material,
-                delta=-float(work_order.required_quantity),
-                reason="Unreserve on job completion",
-                created_by=created_by,
-                work_order_id=work_order.id,
-            )
+    if work_order.status in {"pending", "in_progress"} and float(work_order.required_quantity or 0) > 0:
+        adjust_reserved(
+            db,
+            material=material,
+            delta=-float(work_order.required_quantity),
+            reason="Unreserve on job completion",
+            created_by=created_by,
+            work_order_id=work_order.id,
+        )
 
     adjust_stock(
         db,

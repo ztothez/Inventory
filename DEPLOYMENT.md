@@ -104,7 +104,7 @@ DATABASE_URL=sqlite:////opt/pipe-system/data/pipe_system.db
 
 Use a generated password of at least 16 characters. `ALLOWED_HOSTS` must contain the exact internal DNS name or IP users will open in the browser.
 
-If the client explicitly chooses plain HTTP on a fully private network, set `CSRF_COOKIE_SECURE=false`; this is not recommended because Basic Auth credentials and session cookies are not protected in transit.
+The application refuses to start in production unless `CSRF_COOKIE_SECURE=true`, `ENABLE_DOCS=false`, and `SEED_DEMO_DATA=false`. Terminate TLS in nginx or another internal reverse proxy before enabling production traffic.
 
 ## Step 7: Test Startup Once
 
@@ -114,6 +114,7 @@ source .venv/bin/activate
 set -a
 source /etc/pipe-system.env
 set +a
+alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
 ```
 
@@ -127,6 +128,12 @@ Health check:
 
 ```bash
 curl http://127.0.0.1:8000/healthz
+```
+
+Authenticated metrics endpoint:
+
+```bash
+curl -u "$APP_BASIC_AUTH_USERNAME:$APP_BASIC_AUTH_PASSWORD" http://127.0.0.1:8000/metrics
 ```
 
 Stop it after confirming the app starts.
@@ -201,10 +208,21 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m py_compile app/main.py app/core/*.py app/models/*.py app/services/*.py
 pytest
+alembic upgrade head
 sudo nginx -t
 systemctl status pipe-system --no-pager
 curl -fsS http://127.0.0.1:8000/healthz
 ```
+
+## PostgreSQL Option
+
+SQLite is suitable for the default single-instance internal deployment. For a managed database, set `DATABASE_URL` to a PostgreSQL URL, for example:
+
+```bash
+DATABASE_URL=postgresql+psycopg://pipeapp:change-me@db.internal.local:5432/pipe_system
+```
+
+Run `alembic upgrade head` during deployment before starting the service. Keep `DATABASE_URL` out of source control and rotate credentials through your infrastructure secret store.
 
 ## Step 12: First Client Setup
 
@@ -219,15 +237,16 @@ After deployment, create:
 
 - Single process deployment only while using SQLite
 - Internal-only use
-- Shared Basic Auth password
+- Per-user HTTP Basic credentials backed by hashed database users and roles
+- Bootstrap admin comes from environment and is materialized as a hashed database user
 - Daily SQLite backup
 - No public internet exposure without adding stronger identity, rate limiting, and monitoring
 
 ## Not Included In This Delivery
 
 - Public internet exposure
-- SSO or per-user accounts
+- SSO/OIDC/SAML integration
 - ERP sync
 - High-availability deployment
-- PostgreSQL migration
+- Managed PostgreSQL operations runbook
 - Managed monitoring stack

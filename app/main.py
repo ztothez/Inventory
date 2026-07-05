@@ -4,6 +4,7 @@ import csv
 import io
 import math
 import re
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,10 +21,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
-from app.core.database import Base, engine, get_db
+from app.core.database import Base, SessionLocal, engine, get_db
 from app.core.migrations import apply_sqlite_migrations
+from app.core.observability import configure_logging, metrics_response, record_request
 from app.core.security import (
     apply_security_headers,
+    ensure_bootstrap_admin,
     ensure_csrf_cookie,
     get_csrf_token,
     require_authenticated_user,
@@ -32,7 +35,7 @@ from app.core.security import (
 )
 from app.models import Customer, InventoryTransaction, JobConsumption, Material, WorkOrder
 from app.services.completion_service import CompletionError, complete_work_order
-from app.services.inventory_service import InventoryError, adjust_reserved, adjust_stock
+from app.services.inventory_service import InventoryError, adjust_reserved, adjust_stock, log_transaction
 from app.services.lst_parser import parse_lst
 from app.services.reservation_service import reserve_for_work_order, unreserve_for_work_order
 
@@ -42,10 +45,17 @@ MAX_LST_FILES = 50
 MAX_LST_FILE_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_ROWS = 100
 
+configure_logging()
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     apply_sqlite_migrations(engine)
     Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        ensure_bootstrap_admin(db)
+    finally:
+        db.close()
     if settings.seed_demo_data:
         seed_data()
     yield
@@ -68,13 +78,22 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 @app.middleware("http")
 async def add_security_controls(request: Request, call_next):
+    request.state.request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    started_at = time.perf_counter()
     csrf_error = await validate_csrf(request)
     if csrf_error is not None:
-        return csrf_error
+        response = csrf_error
+        ensure_csrf_cookie(request, response)
+        apply_security_headers(request, response)
+        response.headers["X-Request-ID"] = request.state.request_id
+        record_request(request, response.status_code, time.perf_counter() - started_at)
+        return response
 
     response = await call_next(request)
     ensure_csrf_cookie(request, response)
     apply_security_headers(request, response)
+    response.headers["X-Request-ID"] = request.state.request_id
+    record_request(request, response.status_code, time.perf_counter() - started_at)
     return response
 
 
@@ -87,8 +106,11 @@ def render_template(request: Request, template_name: str, context: dict, status_
     return templates.TemplateResponse(request, template_name, full_context, status_code=status_code)
 
 
-def require_form_auth(credentials: HTTPBasicCredentials | None = Depends(security)) -> None:
-    require_authenticated_user(credentials)
+async def require_form_auth(
+    credentials: HTTPBasicCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> None:
+    require_authenticated_user(credentials, db, minimum_role="operator")
 
 
 def parse_required_text(value: str, field_name: str) -> str:
@@ -165,7 +187,7 @@ PAGE_SIZE = 25
 
 
 @app.get("/healthz")
-def healthz(db: Session = Depends(get_db)):
+async def healthz(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:
@@ -173,8 +195,17 @@ def healthz(db: Session = Depends(get_db)):
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+async def metrics(
+    credentials: HTTPBasicCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+):
+    require_authenticated_user(credentials, db)
+    return metrics_response()
+
+
 @app.get("/", response_class=HTMLResponse)
-def work_queue(
+async def work_queue(
     request: Request,
     error: str | None = None,
     q: str = "",
@@ -182,7 +213,7 @@ def work_queue(
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     page = max(1, page)
     search = q.strip()
 
@@ -250,20 +281,12 @@ def _reorder_open_priorities(db: Session, *, work_order_id: int, new_priority: i
         .all()
     )
 
-    current = None
-    others: list[WorkOrder] = []
-    for wo in open_orders:
-        if wo.id == work_order_id:
-            current = wo
-        else:
-            others.append(wo)
+    current = next((wo for wo in open_orders if wo.id == work_order_id), None)
     if current is None:
         return
 
-    if new_priority is None:
-        insert_idx = len(others)
-    else:
-        insert_idx = max(0, min(int(new_priority) - 1, len(others)))
+    others = [wo for wo in open_orders if wo.id != work_order_id]
+    insert_idx = len(others) if new_priority is None else max(0, min(int(new_priority) - 1, len(others)))
     ordered = [*others[:insert_idx], current, *others[insert_idx:]]
     for idx, wo in enumerate(ordered, start=1):
         wo.priority = idx
@@ -285,12 +308,12 @@ def _compact_open_priorities(db: Session) -> None:
 
 
 @app.get("/work-orders/new", response_class=HTMLResponse)
-def work_order_new(
+async def work_order_new(
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     materials = db.query(Material).order_by(Material.code.asc()).all()
     customers = db.query(Customer).filter(Customer.archived_at.is_(None)).order_by(Customer.name.asc()).all()
     return render_template(
@@ -309,7 +332,7 @@ def work_order_new(
 
 
 @app.post("/work-orders/new")
-def work_order_create(
+async def work_order_create(
     request: Request,
     work_order_number: str = Form(...),
     customer: str = Form(...),
@@ -438,13 +461,13 @@ def work_order_create(
 
 
 @app.get("/work-orders/{work_order_id}", response_class=HTMLResponse)
-def work_order_detail(
+async def work_order_detail(
     work_order_id: int,
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     work_order = (
         db.query(WorkOrder)
         .options(joinedload(WorkOrder.material))
@@ -474,13 +497,13 @@ def work_order_detail(
 
 
 @app.get("/work-orders/{work_order_id}/edit", response_class=HTMLResponse)
-def work_order_edit(
+async def work_order_edit(
     work_order_id: int,
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     wo = db.query(WorkOrder).filter(WorkOrder.id == work_order_id).first()
     if not wo:
         raise HTTPException(status_code=404, detail="Work order not found")
@@ -515,7 +538,7 @@ def work_order_edit(
 
 
 @app.post("/work-orders/{work_order_id}/edit")
-def work_order_update(
+async def work_order_update(
     work_order_id: int,
     request: Request,
     work_order_number: str = Form(...),
@@ -684,7 +707,7 @@ def work_order_update(
 
 
 @app.post("/work-orders/{work_order_id}/delete")
-def work_order_delete(
+async def work_order_delete(
     work_order_id: int,
     request: Request,
     _: None = Depends(require_form_auth),
@@ -734,7 +757,7 @@ def work_order_delete(
 
 
 @app.post("/work-orders/{work_order_id}/start")
-def work_order_start(
+async def work_order_start(
     work_order_id: int,
     _: None = Depends(require_form_auth),
     db: Session = Depends(get_db),
@@ -745,15 +768,13 @@ def work_order_start(
     if wo.status == "pending":
         wo.status = "in_progress"
         if not wo.started_at:
-            from sqlalchemy.sql import func
-
             wo.started_at = func.now()
         db.commit()
     return RedirectResponse(url="/", status_code=303)
 
 
 @app.post("/work-orders/{work_order_id}/cancel")
-def work_order_cancel(
+async def work_order_cancel(
     work_order_id: int,
     request: Request,
     _: None = Depends(require_form_auth),
@@ -770,8 +791,6 @@ def work_order_cancel(
             unreserve_for_work_order(db, work_order=wo, material=wo.material, created_by="operator")
         wo.status = "cancelled"
         wo.priority = None
-        from sqlalchemy.sql import func
-
         wo.cancelled_at = func.now()
         db.flush()
         _compact_open_priorities(db)
@@ -794,20 +813,24 @@ def work_order_cancel(
 
 
 @app.get("/customers", response_class=HTMLResponse)
-def customers_list(
+async def customers_list(
     request: Request,
     error: str | None = None,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     customers = db.query(Customer).order_by(Customer.archived_at.isnot(None).asc(), Customer.name.asc()).all()
     return render_template(request, "customers.html", {"customers": customers, "error": error})
 
 
 @app.get("/customers/new", response_class=HTMLResponse)
-def customer_new(request: Request, credentials: HTTPBasicCredentials | None = Depends(security)):
-    require_authenticated_user(credentials)
+async def customer_new(
+    request: Request,
+    credentials: HTTPBasicCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+):
+    require_authenticated_user(credentials, db)
     return render_template(
         request,
         "customer_form.html",
@@ -816,7 +839,7 @@ def customer_new(request: Request, credentials: HTTPBasicCredentials | None = De
 
 
 @app.post("/customers/new")
-def customer_create(
+async def customer_create(
     request: Request,
     name: str = Form(...),
     _: None = Depends(require_form_auth),
@@ -845,13 +868,13 @@ def customer_create(
 
 
 @app.get("/customers/{customer_id}/edit", response_class=HTMLResponse)
-def customer_edit(
+async def customer_edit(
     customer_id: int,
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     c = db.query(Customer).filter(Customer.id == customer_id).first()
     if not c:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -869,7 +892,7 @@ def customer_edit(
 
 
 @app.post("/customers/{customer_id}/edit")
-def customer_update(
+async def customer_update(
     customer_id: int,
     request: Request,
     name: str = Form(...),
@@ -901,7 +924,7 @@ def customer_update(
 
 
 @app.post("/customers/{customer_id}/archive")
-def customer_archive(
+async def customer_archive(
     customer_id: int,
     _: None = Depends(require_form_auth),
     db: Session = Depends(get_db),
@@ -916,7 +939,7 @@ def customer_archive(
 
 
 @app.post("/customers/{customer_id}/unarchive")
-def customer_unarchive(
+async def customer_unarchive(
     customer_id: int,
     _: None = Depends(require_form_auth),
     db: Session = Depends(get_db),
@@ -945,13 +968,13 @@ def get_low_stock_materials(db: Session) -> list[dict]:
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
-def dashboard(
+async def dashboard(
     request: Request,
     customer_id: int | None = None,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     customers = db.query(Customer).order_by(Customer.name.asc()).all()
 
     status_counts = dict(
@@ -1002,11 +1025,12 @@ def dashboard(
 
 
 @app.get("/imports/lst", response_class=HTMLResponse)
-def import_lst(
+async def import_lst(
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     return render_template(request, "import_lst.html", {"error": None})
 
 
@@ -1191,7 +1215,7 @@ async def import_lst_commit(
     return RedirectResponse(url="/", status_code=303)
 
 @app.post("/work-orders/{work_order_id}/complete", response_class=HTMLResponse)
-def complete_job(
+async def complete_job(
     work_order_id: int,
     request: Request,
     bars_used: float = Form(...),
@@ -1248,20 +1272,24 @@ def complete_job(
 
 
 @app.get("/materials", response_class=HTMLResponse)
-def materials_list(
+async def materials_list(
     request: Request,
     error: str | None = None,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     materials = db.query(Material).order_by(Material.code.asc()).all()
     return render_template(request, "materials.html", {"materials": materials, "error": error})
 
 
 @app.get("/materials/new", response_class=HTMLResponse)
-def material_new(request: Request, credentials: HTTPBasicCredentials | None = Depends(security)):
-    require_authenticated_user(credentials)
+async def material_new(
+    request: Request,
+    credentials: HTTPBasicCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+):
+    require_authenticated_user(credentials, db)
     return render_template(
         request,
         "material_form.html",
@@ -1277,7 +1305,7 @@ def material_new(request: Request, credentials: HTTPBasicCredentials | None = De
 
 
 @app.post("/materials/new")
-def material_create(
+async def material_create(
     request: Request,
     code: str = Form(...),
     description: str = Form(...),
@@ -1360,13 +1388,13 @@ def material_create(
 
 
 @app.get("/materials/{material_id}/edit", response_class=HTMLResponse)
-def material_edit(
+async def material_edit(
     material_id: int,
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     m = db.query(Material).filter(Material.id == material_id).first()
     if not m:
         raise HTTPException(status_code=404, detail="Material not found")
@@ -1385,7 +1413,7 @@ def material_edit(
 
 
 @app.post("/materials/{material_id}/edit")
-def material_update(
+async def material_update(
     material_id: int,
     request: Request,
     code: str = Form(...),
@@ -1477,8 +1505,6 @@ def material_update(
         )
 
     if abs(stock_delta) > 0:
-        from app.services.inventory_service import log_transaction
-
         log_transaction(
             db,
             material_id=m.id,
@@ -1489,8 +1515,6 @@ def material_update(
             created_by="operator",
         )
     if abs(reserved_delta) > 0:
-        from app.services.inventory_service import log_transaction
-
         log_transaction(
             db,
             material_id=m.id,
@@ -1555,7 +1579,7 @@ def material_update(
 
 
 @app.post("/materials/{material_id}/delete")
-def material_delete(
+async def material_delete(
     material_id: int,
     request: Request,
     _: None = Depends(require_form_auth),
@@ -1583,12 +1607,12 @@ def material_delete(
 
 
 @app.get("/inventory", response_class=HTMLResponse)
-def inventory(
+async def inventory(
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     materials = db.query(Material).order_by(Material.code.asc()).all()
     low_stock = get_low_stock_materials(db)
     return render_template(
@@ -1611,11 +1635,11 @@ def _csv_response(filename: str, header: list[str], rows: list[list]) -> Respons
 
 
 @app.get("/inventory/export.csv")
-def inventory_export(
+async def inventory_export(
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     materials = db.query(Material).order_by(Material.code.asc()).all()
     rows = [
         [
@@ -1639,11 +1663,11 @@ def inventory_export(
 
 
 @app.get("/transactions/export.csv")
-def transactions_export(
+async def transactions_export(
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     rows_q = (
         db.query(InventoryTransaction, Material, WorkOrder)
         .join(Material, Material.id == InventoryTransaction.material_id)
@@ -1669,7 +1693,7 @@ def transactions_export(
 
 
 @app.post("/inventory/adjust", response_class=HTMLResponse)
-def inventory_adjust(
+async def inventory_adjust(
     request: Request,
     material_id: int = Form(...),
     delta: float = Form(...),
@@ -1699,13 +1723,13 @@ def inventory_adjust(
 
 
 @app.get("/materials/{material_id}/transactions", response_class=HTMLResponse)
-def material_transactions(
+async def material_transactions(
     material_id: int,
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     material = db.query(Material).filter(Material.id == material_id).first()
     if not material:
         raise HTTPException(status_code=404, detail="Material not found")
@@ -1733,12 +1757,12 @@ def material_transactions(
 
 
 @app.get("/transactions", response_class=HTMLResponse)
-def transactions(
+async def transactions(
     request: Request,
     credentials: HTTPBasicCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    require_authenticated_user(credentials)
+    require_authenticated_user(credentials, db)
     rows = (
         db.query(InventoryTransaction, Material, WorkOrder)
         .join(Material, Material.id == InventoryTransaction.material_id)
@@ -1751,7 +1775,7 @@ def transactions(
 
 
 def seed_data() -> None:
-    db = next(get_db())
+    db = SessionLocal()
     try:
         if db.query(Material).count() > 0:
             return

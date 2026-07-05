@@ -189,6 +189,27 @@ class SettingsValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cannot contain"):
             settings.validate()
 
+    def test_production_rejects_unsafe_runtime_flags(self):
+        base = {
+            "app_env": "production",
+            "database_url": "sqlite:///test.db",
+            "admin_username": "admin",
+            "admin_password": "0123456789abcdef",
+            "allowed_hosts": ("inventory.example.com",),
+        }
+
+        cases = [
+            ({"seed_demo_data": True, "docs_enabled": False, "csrf_cookie_secure": True}, "SEED_DEMO_DATA"),
+            ({"seed_demo_data": False, "docs_enabled": True, "csrf_cookie_secure": True}, "ENABLE_DOCS"),
+            ({"seed_demo_data": False, "docs_enabled": False, "csrf_cookie_secure": False}, "CSRF_COOKIE_SECURE"),
+        ]
+
+        for overrides, message in cases:
+            with self.subTest(message=message):
+                settings = Settings(**base, **overrides)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    settings.validate()
+
 
 if __name__ == "__main__":
     unittest.main()

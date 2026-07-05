@@ -77,6 +77,27 @@ def apply_sqlite_migrations(engine: Engine) -> None:
             )
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_customers_name ON customers (name)"))
 
+    # app users table for per-user authentication and roles
+    if not _table_exists(engine, "app_users"):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE app_users (
+                        id INTEGER PRIMARY KEY,
+                        username VARCHAR NOT NULL UNIQUE,
+                        password_hash VARCHAR NOT NULL,
+                        role VARCHAR NOT NULL DEFAULT 'operator',
+                        is_active BOOLEAN NOT NULL DEFAULT 1,
+                        created_at DATETIME NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                        last_login_at DATETIME
+                    )
+                    """
+                )
+            )
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_app_users_username ON app_users (username)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_app_users_role ON app_users (role)"))
+
     # job_consumptions.extra fields (if an older DB exists)
     if _table_exists(engine, "job_consumptions") and not _column_exists(engine, "job_consumptions", "leftover_quantity"):
         with engine.begin() as conn:
@@ -197,7 +218,8 @@ def apply_sqlite_migrations(engine: Engine) -> None:
             if not common_columns:
                 raise RuntimeError("Cannot migrate work_orders: no compatible source columns found.")
             column_csv = ", ".join(common_columns)
-            conn.execute(text(f"INSERT INTO work_orders_new ({column_csv}) SELECT {column_csv} FROM work_orders"))
+            # common_columns is derived only from the hard-coded target_columns allowlist.
+            conn.execute(text(f"INSERT INTO work_orders_new ({column_csv}) SELECT {column_csv} FROM work_orders"))  # nosec B608
             conn.execute(text("DROP TABLE work_orders"))
             conn.execute(text("ALTER TABLE work_orders_new RENAME TO work_orders"))
             conn.execute(

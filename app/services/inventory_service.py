@@ -64,19 +64,13 @@ def adjust_reserved(
     work_order_id: int | None = None,
 ) -> None:
     current_reserved = float(material.reserved_quantity or 0)
-    requested_delta = float(delta)
-    new_reserved = current_reserved + requested_delta
-    if new_reserved < 0:
-        applied_delta = -current_reserved
-        new_reserved = 0.0
-    else:
-        applied_delta = requested_delta
-
-    if applied_delta == 0:
-        material.reserved_quantity = new_reserved
-        return
+    new_reserved = max(current_reserved + float(delta), 0.0)
+    applied_delta = new_reserved - current_reserved
 
     material.reserved_quantity = new_reserved
+    if applied_delta == 0:
+        return
+
     tx_type = "reserve" if applied_delta >= 0 else "unreserve"
     log_transaction(
         db,

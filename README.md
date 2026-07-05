@@ -30,6 +30,9 @@ Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No fronten
 - Trusted-host validation: wildcard hosts rejected in production.
 - API docs and demo seeding disabled by default in production.
 - Upload limits on `.lst` import (file count, file size, row count).
+- Per-user database-backed authentication with PBKDF2 password hashes, active-user flags, and role checks (`viewer`, `operator`, `admin`).
+- Structured JSON request logging, request IDs, and Prometheus-style `/metrics` endpoint.
+- CI gates for tests, compile checks, shell syntax, dependency vulnerability scanning, and static security scanning.
 
 ## Run locally
 
@@ -79,6 +82,10 @@ export CSRF_COOKIE_SECURE=true
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for a full systemd + nginx setup, and [USER_GUIDE.md](USER_GUIDE.md) for operator instructions.
 
+## Enterprise-Grade-Level Readiness
+
+This project is built as an internal production application with enterprise-grade engineering signals: deterministic dependency pins, role-aware per-user auth, Alembic migration baseline, PostgreSQL driver support, request observability, hardened production config validation, backup integrity checks, and CI/security scanning. It is still scoped as a single-service inventory app rather than a multi-tenant SaaS platform.
+
 ## Architecture
 
 ```text
@@ -88,6 +95,7 @@ app/
     config.py          # env-driven settings with production validation
     database.py        # SQLAlchemy engine/session, SQLite pragmas
     migrations.py      # lightweight forward-only SQLite migrations
+    observability.py   # JSON request logs and Prometheus-style metrics
     security.py        # basic auth, CSRF, security headers
   models/              # Material, WorkOrder, Customer, InventoryTransaction, JobConsumption
   services/            # reservation, completion, inventory, .lst parsing

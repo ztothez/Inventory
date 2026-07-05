@@ -39,6 +39,12 @@ class Settings:
             raise RuntimeError("ALLOWED_HOSTS must be set in production.")
         if "*" in self.allowed_hosts:
             raise RuntimeError("ALLOWED_HOSTS cannot contain '*' in production.")
+        if self.seed_demo_data:
+            raise RuntimeError("SEED_DEMO_DATA must be false in production.")
+        if self.docs_enabled:
+            raise RuntimeError("ENABLE_DOCS must be false in production.")
+        if not self.csrf_cookie_secure:
+            raise RuntimeError("CSRF_COOKIE_SECURE must be true in production.")
 
 
 def _parse_bool(value: str | None, default: bool) -> bool:
