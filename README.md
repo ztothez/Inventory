@@ -4,8 +4,6 @@ A production-floor inventory system for metal tube/pipe cutting workshops. It li
 
 Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No frontend framework, no build step: one process, one SQLite file, deployable on any small VM.
 
-![Work orders queue](docs/screenshots/work-orders.png)
-
 ## Features
 
 - **Work order queue**: prioritized open queue with search, pagination, and one-click start/complete/cancel actions.
@@ -18,9 +16,19 @@ Built with FastAPI, SQLAlchemy, and server-rendered Jinja2 templates. No fronten
 - **Full audit trail**: every stock change (reserve, consume, adjust, return) is logged with reason and actor.
 - **Customer management**: customer registry with archive/unarchive, linked to work orders and dashboard filters.
 
-![Dashboard with low-stock alerts](docs/screenshots/dashboard.png)
+## Screenshots
 
-![Inventory with shortage warnings](docs/screenshots/inventory.png)
+| Work orders | Dashboard |
+|---|---|
+| ![Work orders](docs/screenshots/work-orders.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+
+| Inventory | Materials |
+|---|---|
+| ![Inventory](docs/screenshots/inventory.png) | ![Materials](docs/screenshots/materials.png) |
+
+| Transactions | Customers |
+|---|---|
+| ![Transactions](docs/screenshots/transactions.png) | ![Customers](docs/screenshots/customers.png) |
 
 ## Security
 
