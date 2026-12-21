@@ -90,9 +90,9 @@ export CSRF_COOKIE_SECURE=true
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for a full systemd + nginx setup, and [USER_GUIDE.md](USER_GUIDE.md) for operator instructions.
 
-## Enterprise-Grade-Level Readiness
+## Production Readiness
 
-This project is built as an internal production application with enterprise-grade engineering signals: deterministic dependency pins, role-aware per-user auth, Alembic migration baseline, PostgreSQL driver support, request observability, hardened production config validation, backup integrity checks, and CI/security scanning. It is still scoped as a single-service inventory app rather than a multi-tenant SaaS platform.
+This project is built as a focused single-service production application with solid operational safeguards: deterministic dependency pins, role-aware per-user auth, Alembic migration baseline on SQLite, request observability, hardened production config validation, backup integrity checks, and CI/security scanning. It is intentionally scoped as a single-service SQLite inventory app rather than a multi-tenant SaaS platform.
 
 ## Architecture
 
