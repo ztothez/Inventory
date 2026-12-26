@@ -17,27 +17,5 @@
     <button type="submit">Parse files</button>
   </form>
 </section>
-
-<script>
-  (function () {
-    const form = document.getElementById("lst-import-form");
-    if (!form) return;
-    const csrf = "{{ csrf_token }}";
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(form);
-      const res = await fetch(form.action, {
-        method: "POST",
-        headers: { "x-csrf-token": csrf },
-        body: fd,
-        credentials: "same-origin",
-      });
-      const html = await res.text();
-      document.open();
-      document.write(html);
-      document.close();
-    });
-  })();
-</script>
 {% endblock %}
 
